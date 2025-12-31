@@ -18,31 +18,40 @@
         .delete-btn { color: #ef4444; opacity: 0.5; transition: opacity 0.2s; cursor: pointer; border: 1px solid transparent; padding: 2px 6px; border-radius: 4px; }
         .delete-btn:hover { opacity: 1; background: #fee2e2; }
         
-        /* 優化後的載入遮罩：僅在無快取時顯示 */
-        .loading-overlay { position: fixed; inset: 0; background: rgba(255,255,255,0.9); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
+        .loading-overlay { position: fixed; inset: 0; background: rgba(255,255,255,0.95); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
         .loading-overlay.active { display: flex; }
 
-        .sync-indicator { position: fixed; bottom: 20px; left: 20px; background: rgba(0,0,0,0.7); color: white; padding: 4px 12px; border-radius: 20px; font-size: 10px; display: flex; align-items: center; gap: 6px; z-index: 50; }
-        .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
+        .sync-indicator { position: fixed; bottom: 20px; left: 20px; background: rgba(0,0,0,0.8); color: white; padding: 6px 14px; border-radius: 20px; font-size: 11px; display: flex; align-items: center; gap: 8px; z-index: 50; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; transition: background 0.3s; }
+        .status-online { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+        .status-offline { background: #f87171; }
+        .status-syncing { background: #fbbf24; animation: pulse 1s infinite; }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
     </style>
 </head>
 <body class="p-4 md:p-10 pb-24">
 
-    <!-- 僅在第一次進入且沒快取時才會出現 -->
     <div id="loading" class="loading-overlay">
         <div class="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-        <div class="text-xl font-bold text-blue-600 animate-pulse">第一次載入中，請稍候...</div>
+        <div class="text-xl font-bold text-blue-600 mb-2">正在載入行程...</div>
+        <p id="loadingTip" class="text-sm text-slate-400">正在建立雲端連線</p>
+        <button id="skipBtn" class="mt-8 text-xs text-slate-400 underline hidden" onclick="forceLoad()">載入太久了嗎？點此直接進入</button>
     </div>
 
     <div id="syncStatus" class="sync-indicator">
         <div id="syncDot" class="status-dot"></div>
-        <span id="syncText">已就緒</span>
+        <span id="syncText">等待初始化</span>
     </div>
 
     <div class="max-w-4xl mx-auto">
         <header class="text-center mb-10">
             <h1 class="text-5xl font-black text-slate-900 tracking-tight">廈門 7D6N 協作指南</h1>
-            <p class="text-blue-600 font-semibold mt-4 tracking-widest uppercase">帆 · 宜 · 玲 快速載入版 2025</p>
+            <p class="text-blue-600 font-semibold mt-4 tracking-widest uppercase">帆 · 宜 · 玲 穩定協作版 2025</p>
             <div class="h-1 w-24 bg-blue-500 mx-auto mt-4 rounded-full"></div>
         </header>
 
@@ -93,7 +102,7 @@
 
         <footer class="text-center text-slate-400 text-sm mt-10 mb-20">
             <div class="bg-slate-100 p-4 rounded-lg inline-block text-[10px]">
-                <p>⚡ 啟用了快取機制，秒開網頁不必等。</p>
+                <p>⚡ 啟用了極速載入與快取同步技術。</p>
                 <p class="mt-1">您的連線 ID: <span id="myUserId" class="font-mono">---</span></p>
             </div>
         </footer>
@@ -105,6 +114,7 @@
         import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, setDoc, onSnapshot, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
+        // 環境參數
         const firebaseConfig = JSON.parse(__firebase_config);
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
@@ -115,17 +125,18 @@
         const RATE = 4.475;
         let itineraryData = null;
         let currentUser = null;
+        let isSyncStarted = false;
 
         // 預設資料
         const defaultData = {
-            weather: "1/29-2/4 屬冬末，氣溫約 10-21°C。廈門海風大且土樓山區溫差大，建議備好暖暖包與防風外套。",
+            weather: "1/29-2/4 屬冬末，氣溫約 10-21°C。建議備好暖暖包與防風外套。",
             days: [
                 { id: "day1", title: "D1 (1/29) 抵達 · 初探環島最美弧線", items: [
                     { time: "12:00", title: "午餐推薦：四里沙茶麵", desc: "在地老店，推薦加點豆腐蓋、瘦肉。", tag: "必吃", type: "food" },
-                    { time: "14:00", title: "環島路漫遊", desc: "廈大沙灘 ➔ 觀音山 ➔ 空中步道。走林海線健康步道，視線一流。", tag: "", type: "" }
+                    { time: "14:00", title: "環島路漫遊", desc: "廈大沙灘 ➔ 觀音山 ➔ 空中步道。", tag: "", type: "" }
                 ]},
                 { id: "day2", title: "D2-D3 (1/30-31) 鼓浪嶼：百年老店與琴聲", items: [
-                    { time: "全天", title: "鼓浪嶼深度遊", desc: "內厝澳碼頭 ➔ 風琴博物館 ➔ 日光岩 ➔ 龍頭路美食區", tag: "精華", type: "shop" }
+                    { time: "全天", title: "鼓浪嶼深度遊", desc: "日光岩 ➔ 龍頭路美食區", tag: "精華", type: "shop" }
                 ]}
             ],
             budget: [
@@ -134,36 +145,64 @@
             ]
         };
 
-        // --- 核心優化：優先從快取載入 ---
+        // 優先從本地快取載入，確保秒開
         function loadCache() {
             const cached = localStorage.getItem(CACHE_KEY);
             if (cached) {
                 try {
                     itineraryData = JSON.parse(cached);
                     renderAll();
-                    console.log("已從本地快取載入。");
-                } catch (e) {
-                    console.error("快取解析失敗", e);
-                }
+                    updateStatus('offline', '從快取載入');
+                } catch (e) { console.error(e); }
             } else {
-                // 如果完全沒快取，顯示載入遮罩
+                itineraryData = defaultData;
+                renderAll();
                 document.getElementById('loading').classList.add('active');
             }
         }
 
+        // 強制進入（如果雲端卡住）
+        window.forceLoad = () => {
+            document.getElementById('loading').classList.remove('active');
+            updateStatus('offline', '離線模式');
+        };
+
+        // 更新連線狀態 UI
+        function updateStatus(type, text) {
+            const dot = document.getElementById('syncDot');
+            const statusText = document.getElementById('syncText');
+            dot.className = 'status-dot';
+            if (type === 'online') dot.classList.add('status-online');
+            if (type === 'syncing') dot.classList.add('status-syncing');
+            if (type === 'offline') dot.classList.add('status-offline');
+            statusText.innerText = text;
+        }
+
         const initAuth = async () => {
-            loadCache(); // 執行同步前先載入快取
-            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                await signInWithCustomToken(auth, __initial_auth_token);
-            } else {
-                await signInAnonymously(auth);
+            loadCache();
+            
+            // 3秒後顯示跳過按鈕，以防萬一
+            setTimeout(() => {
+                document.getElementById('skipBtn').classList.remove('hidden');
+            }, 3000);
+
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Auth error", error);
+                forceLoad(); // 登入失敗直接進入離線模式
             }
         };
 
         initAuth();
 
         onAuthStateChanged(auth, (user) => {
-            if (user) {
+            if (user && !isSyncStarted) {
+                isSyncStarted = true;
                 currentUser = user;
                 document.getElementById('myUserId').innerText = user.uid;
                 startSync();
@@ -176,49 +215,37 @@
 
         function startSync() {
             const docRef = getItineraryDocRef();
-            document.getElementById('syncText').innerText = "雲端同步中...";
+            updateStatus('syncing', '正在連接雲端...');
             
-            onSnapshot(docRef, (snap) => {
+            // 監聽雲端資料
+            const unsubscribe = onSnapshot(docRef, (snap) => {
                 if (!snap.exists()) {
                     setDoc(docRef, defaultData);
                 } else {
                     itineraryData = snap.data();
-                    // 存入快取
                     localStorage.setItem(CACHE_KEY, JSON.stringify(itineraryData));
                     renderAll();
-                    
                     document.getElementById('loading').classList.remove('active');
-                    document.getElementById('syncText').innerText = "已同步最新資料";
-                    showSyncTick();
+                    updateStatus('online', '雲端同步中');
                 }
             }, (err) => {
-                console.error("同步失敗:", err);
-                document.getElementById('syncText').innerText = "離線模式";
-                document.getElementById('syncDot').style.background = '#ef4444';
+                console.error("Sync error:", err);
+                updateStatus('offline', '離線同步失敗');
+                document.getElementById('loading').classList.remove('active');
             });
-        }
-
-        function showSyncTick() {
-            const dot = document.getElementById('syncDot');
-            dot.style.background = '#4ade80';
-            dot.style.transform = 'scale(1.2)';
-            setTimeout(() => { dot.style.transform = 'scale(1)'; }, 300);
         }
 
         function renderAll() {
             if (!itineraryData) return;
-
             document.getElementById('weatherNote').value = itineraryData.weather || "";
-
             const container = document.getElementById('itineraryContainer');
             container.innerHTML = '';
 
             itineraryData.days.forEach((day, dayIdx) => {
                 const dayDiv = document.createElement('div');
                 dayDiv.className = 'card';
-                
                 let itemsHtml = day.items.map((item, itemIdx) => `
-                    <div class="time-node group">
+                    <div class="time-node">
                         <div class="flex justify-between items-start">
                             <div>
                                 <p class="font-bold text-slate-800">${item.time} ${item.title}</p>
@@ -227,7 +254,7 @@
                                     ${item.desc}
                                 </p>
                             </div>
-                            <button onclick="deleteItem(${dayIdx}, ${itemIdx})" class="delete-btn text-xs font-bold">✕ 刪除</button>
+                            <button onclick="deleteItem(${dayIdx}, ${itemIdx})" class="delete-btn text-xs font-bold">✕</button>
                         </div>
                     </div>
                 `).join('');
@@ -239,7 +266,7 @@
                     </div>
                     <div id="day-content-${dayIdx}" class="day-content active">
                         ${itemsHtml}
-                        <button onclick="showAddModal(${dayIdx})" class="w-full mt-4 py-3 border-2 border-dashed border-slate-200 rounded-xl text-slate-400 text-sm hover:border-blue-300 hover:text-blue-500 transition-all">+ 點擊此處為當天新增項目</button>
+                        <button onclick="showAddModal(${dayIdx})" class="w-full mt-4 py-3 border-2 border-dashed border-slate-200 rounded-xl text-slate-400 text-sm hover:border-blue-300 hover:text-blue-500 transition-all">+ 新增項目</button>
                     </div>
                 `;
                 container.appendChild(dayDiv);
@@ -248,60 +275,39 @@
             const budgetBody = document.getElementById('budgetBody');
             budgetBody.innerHTML = '';
             let totalCNY = 0;
-
             itineraryData.budget.forEach((item, idx) => {
                 const twd = Math.round(item.cny * RATE);
                 totalCNY += item.cny;
                 const tr = document.createElement('tr');
                 tr.className = 'border-b hover:bg-slate-50';
                 tr.innerHTML = `
-                    <td class="p-4 text-sm font-medium">
-                        <input type="text" value="${item.name}" onchange="updateBudgetName(${idx}, this.value)" class="bg-transparent outline-none focus:text-blue-600 w-full">
-                    </td>
-                    <td class="p-4">
-                        <input type="number" value="${item.cny}" onchange="updateBudgetAmount(${idx}, this.value)" class="w-20 p-1 border rounded text-sm font-mono">
-                    </td>
+                    <td class="p-4 text-sm font-medium"><input type="text" value="${item.name}" onchange="updateBudgetName(${idx}, this.value)" class="bg-transparent outline-none w-full"></td>
+                    <td class="p-4"><input type="number" value="${item.cny}" onchange="updateBudgetAmount(${idx}, this.value)" class="w-20 p-1 border rounded text-sm"></td>
                     <td class="p-4 text-sm font-bold text-slate-400">NT$ ${twd.toLocaleString()}</td>
                 `;
                 budgetBody.appendChild(tr);
             });
-
             document.getElementById('totalCNY').innerText = totalCNY.toLocaleString();
             document.getElementById('totalTWD').innerText = "NT$ " + Math.round(totalCNY * RATE).toLocaleString();
         }
 
-        window.toggleDay = (id) => {
-            const el = document.getElementById(id);
-            el.classList.toggle('active');
-        };
-
-        // --- 所有會改動到資料的動作都必須 updateDoc ---
+        window.toggleDay = (id) => { document.getElementById(id).classList.toggle('active'); };
 
         window.updateCommonData = async () => {
             if (!currentUser) return;
-            const note = document.getElementById('weatherNote').value;
-            await updateDoc(getItineraryDocRef(), { weather: note });
+            await updateDoc(getItineraryDocRef(), { weather: document.getElementById('weatherNote').value });
         };
 
         window.deleteItem = async (dayIdx, itemIdx) => {
-            if (!confirm('確定要刪除這個行程嗎？')) return;
+            if (!confirm('刪除？')) return;
             itineraryData.days[dayIdx].items.splice(itemIdx, 1);
             await updateDoc(getItineraryDocRef(), { days: itineraryData.days });
         };
 
         window.showAddModal = async (dayIdx) => {
-            const time = prompt("時間 (如: 09:00):", "10:00");
-            const title = prompt("行程內容:");
+            const title = prompt("行程標題:");
             if (!title) return;
-            const desc = prompt("詳細描述 (可不填):", "");
-            
-            itineraryData.days[dayIdx].items.push({
-                time: time || "",
-                title: title,
-                desc: desc || "",
-                tag: "",
-                type: ""
-            });
+            itineraryData.days[dayIdx].items.push({ time: prompt("時間:","10:00"), title, desc: prompt("備註:",""), tag: "", type: "" });
             await updateDoc(getItineraryDocRef(), { days: itineraryData.days });
         };
 
@@ -320,11 +326,9 @@
             await updateDoc(getItineraryDocRef(), { budget: itineraryData.budget });
         };
 
-        document.getElementById('cnyInput').addEventListener('input', function(e) {
-            const val = parseFloat(e.target.value) || 0;
-            document.getElementById('twdResult').innerText = "台幣預估: NT$ " + Math.round(val * RATE).toLocaleString();
+        document.getElementById('cnyInput').addEventListener('input', (e) => {
+            document.getElementById('twdResult').innerText = "台幣預估: NT$ " + Math.round((parseFloat(e.target.value)||0) * RATE).toLocaleString();
         });
-
     </script>
 </body>
 </html>
