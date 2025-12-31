@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>廈門 7 天 6 夜旅程協作手冊</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        .card { background: white; border-radius: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 24px; overflow: hidden; border: 1px solid #e2e8f0; }
+        .day-header { background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%); color: white; padding: 18px 20px; font-weight: bold; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+        .day-content { padding: 24px; display: none; }
+        .day-content.active { display: block; }
+        .time-node { position: relative; padding-left: 28px; margin-bottom: 20px; border-left: 2px solid #3b82f6; }
+        .time-node::before { content: ''; position: absolute; left: -7px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: #3b82f6; border: 2px solid white; box-shadow: 0 0 5px rgba(59,130,246,0.5); }
+        .food-tag { background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; margin-right: 4px; }
+        .shop-tag { background: #e0f2fe; color: #075985; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; margin-right: 4px; }
+        .delete-btn { color: #ef4444; opacity: 0.5; transition: opacity 0.2s; cursor: pointer; border: 1px solid transparent; padding: 2px 6px; border-radius: 4px; }
+        .delete-btn:hover { opacity: 1; background: #fee2e2; }
+        .loading-overlay { position: fixed; inset: 0; background: rgba(255,255,255,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
+        .sync-indicator { position: fixed; bottom: 20px; left: 20px; background: rgba(0,0,0,0.7); color: white; padding: 4px 12px; border-radius: 20px; font-size: 10px; display: flex; align-items: center; gap: 6px; }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
+    </style>
+</head>
+<body class="p-4 md:p-10 pb-24">
+
+    <div id="loading" class="loading-overlay">
+        <div class="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+        <div class="text-xl font-bold text-blue-600 animate-pulse">正在載入雲端行程...</div>
+    </div>
+
+    <div id="syncStatus" class="sync-indicator">
+        <div class="status-dot"></div>
+        雲端同步中
+    </div>
+
+    <div class="max-w-4xl mx-auto">
+        <header class="text-center mb-10">
+            <h1 class="text-5xl font-black text-slate-900 tracking-tight">廈門 7D6N 協作指南</h1>
+            <p class="text-blue-600 font-semibold mt-4 tracking-widest uppercase">帆 · 宜 · 玲 雲端即時版 2025</p>
+            <div class="h-1 w-24 bg-blue-500 mx-auto mt-4 rounded-full"></div>
+        </header>
+
+        <!-- 工具區 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div class="card p-6 border-l-8 border-sky-400 bg-sky-50/30">
+                <h2 class="text-xl font-bold mb-3 flex items-center">🌦️ 行程備註</h2>
+                <div class="text-sm text-slate-700">
+                    <textarea id="weatherNote" class="w-full bg-white/80 p-3 rounded-lg border border-sky-100 text-xs leading-relaxed outline-none focus:ring-2 focus:ring-sky-200" rows="3" placeholder="在這裡輸入重要的行程提醒..." onchange="updateCommonData()"></textarea>
+                </div>
+            </div>
+            <div class="card p-6 border-l-8 border-emerald-400 bg-emerald-50/30">
+                <h2 class="text-xl font-bold mb-3 flex items-center">💱 匯率換算 (1:4.475)</h2>
+                <input type="number" id="cnyInput" class="w-full border p-2 rounded font-bold text-blue-700 mb-2" value="100">
+                <div id="twdResult" class="text-emerald-600 font-bold">台幣預估: NT$ 448</div>
+            </div>
+        </div>
+
+        <!-- 行程容器 -->
+        <div id="itineraryContainer"></div>
+
+        <!-- 預算表 -->
+        <div class="card p-8 border-t-8 border-red-500">
+            <h2 class="text-2xl font-black mb-6 text-red-600 tracking-tight">💰 預估帳本 (雲端同步)</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="bg-slate-100 text-[10px] text-slate-500 font-bold">
+                            <th class="p-4">項目</th>
+                            <th class="p-4">RMB</th>
+                            <th class="p-4">TWD</th>
+                        </tr>
+                    </thead>
+                    <tbody id="budgetBody">
+                        <!-- 動態生成 -->
+                    </tbody>
+                    <tfoot>
+                        <tr class="bg-red-50 font-black">
+                            <td class="p-4 text-red-600">預估總計</td>
+                            <td class="p-4 text-red-600 text-lg" id="totalCNY">0</td>
+                            <td class="p-4 text-red-700 text-lg" id="totalTWD">NT$ 0</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <button onclick="addBudgetItem()" class="mt-4 text-blue-500 text-xs font-bold">+ 新增預算項目</button>
+        </div>
+
+        <footer class="text-center text-slate-400 text-sm mt-10 mb-20">
+            <div class="bg-slate-100 p-4 rounded-lg inline-block text-[10px]">
+                <p>💡 將此網址分享給朋友，大家即可同步編輯行程。</p>
+                <p class="mt-1">您的連線 ID: <span id="myUserId" class="font-mono">---</span></p>
+            </div>
+        </footer>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        
+        // 使用固定的 appId 以便朋友打開時能連結到同一份資料
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'xiamen-travel-2025';
+
+        const RATE = 4.475;
+        let itineraryData = null;
+        let currentUser = null;
+
+        // 預設資料
+        const defaultData = {
+            weather: "1/29-2/4 屬冬末，氣溫約 10-21°C。廈門海風大且土樓山區溫差大，建議備好暖暖包與防風外套。",
+            days: [
+                { id: "day1", title: "D1 (1/29) 抵達 · 初探環島最美弧線", items: [
+                    { time: "12:00", title: "午餐推薦：四里沙茶麵", desc: "在地老店，推薦加點豆腐蓋、瘦肉。", tag: "必吃", type: "food" },
+                    { time: "14:00", title: "環島路漫遊", desc: "廈大沙灘 ➔ 觀音山 ➔ 空中步道。走林海線健康步道，視線一流。", tag: "", type: "" }
+                ]},
+                { id: "day2", title: "D2-D3 (1/30-31) 鼓浪嶼：百年老店與琴聲", items: [
+                    { time: "全天", title: "鼓浪嶼深度遊", desc: "內厝澳碼頭 ➔ 風琴博物館 ➔ 日光岩 ➔ 龍頭路美食區", tag: "精華", type: "shop" }
+                ]}
+            ],
+            budget: [
+                { name: "住宿 5晚", cny: 777 },
+                { name: "餐食景點全包", cny: 2150 }
+            ]
+        };
+
+        const initAuth = async () => {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+                await signInAnonymously(auth);
+            }
+        };
+
+        initAuth();
+
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                currentUser = user;
+                document.getElementById('myUserId').innerText = user.uid;
+                startSync();
+            }
+        });
+
+        function getItineraryDocRef() {
+            // 6 段路徑：確保資料持久化在同一個檔案
+            return doc(db, 'artifacts', appId, 'public', 'data', 'itinerary', 'shared_master');
+        }
+
+        function startSync() {
+            const docRef = getItineraryDocRef();
+            
+            // 重要：onSnapshot 確保當任何一人修改後，所有人即時收到通知
+            onSnapshot(docRef, (snap) => {
+                if (!snap.exists()) {
+                    setDoc(docRef, defaultData);
+                } else {
+                    itineraryData = snap.data();
+                    renderAll();
+                    document.getElementById('loading').style.display = 'none';
+                    showSyncTick();
+                }
+            }, (err) => {
+                console.error("同步失敗:", err);
+            });
+        }
+
+        function showSyncTick() {
+            const dot = document.querySelector('.status-dot');
+            dot.style.background = '#fbbf24'; // 同步中變黃
+            setTimeout(() => { dot.style.background = '#4ade80'; }, 500); // 完畢變綠
+        }
+
+        function renderAll() {
+            if (!itineraryData) return;
+
+            document.getElementById('weatherNote').value = itineraryData.weather;
+
+            const container = document.getElementById('itineraryContainer');
+            container.innerHTML = '';
+
+            itineraryData.days.forEach((day, dayIdx) => {
+                const dayDiv = document.createElement('div');
+                dayDiv.className = 'card';
+                
+                let itemsHtml = day.items.map((item, itemIdx) => `
+                    <div class="time-node group">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="font-bold text-slate-800">${item.time} ${item.title}</p>
+                                <p class="text-xs text-slate-500 mt-1">
+                                    ${item.tag ? `<span class="${item.type === 'food' ? 'food-tag' : 'shop-tag'}">${item.tag}</span>` : ''}
+                                    ${item.desc}
+                                </p>
+                            </div>
+                            <button onclick="deleteItem(${dayIdx}, ${itemIdx})" class="delete-btn text-xs font-bold">✕ 刪除</button>
+                        </div>
+                    </div>
+                `).join('');
+
+                dayDiv.innerHTML = `
+                    <div class="day-header" onclick="toggleDay('day-content-${dayIdx}')">
+                        <span>${day.title}</span>
+                        <span>▼</span>
+                    </div>
+                    <div id="day-content-${dayIdx}" class="day-content active">
+                        ${itemsHtml}
+                        <button onclick="showAddModal(${dayIdx})" class="w-full mt-4 py-3 border-2 border-dashed border-slate-200 rounded-xl text-slate-400 text-sm hover:border-blue-300 hover:text-blue-500 transition-all">+ 點擊此處為當天新增項目</button>
+                    </div>
+                `;
+                container.appendChild(dayDiv);
+            });
+
+            const budgetBody = document.getElementById('budgetBody');
+            budgetBody.innerHTML = '';
+            let totalCNY = 0;
+
+            itineraryData.budget.forEach((item, idx) => {
+                const twd = Math.round(item.cny * RATE);
+                totalCNY += item.cny;
+                const tr = document.createElement('tr');
+                tr.className = 'border-b hover:bg-slate-50';
+                tr.innerHTML = `
+                    <td class="p-4 text-sm font-medium">
+                        <input type="text" value="${item.name}" onchange="updateBudgetName(${idx}, this.value)" class="bg-transparent outline-none focus:text-blue-600 w-full">
+                    </td>
+                    <td class="p-4">
+                        <input type="number" value="${item.cny}" onchange="updateBudgetAmount(${idx}, this.value)" class="w-20 p-1 border rounded text-sm font-mono">
+                    </td>
+                    <td class="p-4 text-sm font-bold text-slate-400">NT$ ${twd.toLocaleString()}</td>
+                `;
+                budgetBody.appendChild(tr);
+            });
+
+            document.getElementById('totalCNY').innerText = totalCNY.toLocaleString();
+            document.getElementById('totalTWD').innerText = "NT$ " + Math.round(totalCNY * RATE).toLocaleString();
+        }
+
+        window.toggleDay = (id) => {
+            const el = document.getElementById(id);
+            el.classList.toggle('active');
+        };
+
+        // --- 所有會改動到資料的動作都必須 updateDoc ---
+
+        window.updateCommonData = async () => {
+            if (!currentUser) return;
+            const note = document.getElementById('weatherNote').value;
+            await updateDoc(getItineraryDocRef(), { weather: note });
+        };
+
+        window.deleteItem = async (dayIdx, itemIdx) => {
+            if (!confirm('確定要刪除這個行程嗎？')) return;
+            itineraryData.days[dayIdx].items.splice(itemIdx, 1);
+            await updateDoc(getItineraryDocRef(), { days: itineraryData.days });
+        };
+
+        window.showAddModal = async (dayIdx) => {
+            const time = prompt("時間 (如: 09:00):", "10:00");
+            const title = prompt("行程內容:");
+            if (!title) return;
+            const desc = prompt("詳細描述 (可不填):", "");
+            
+            itineraryData.days[dayIdx].items.push({
+                time: time || "",
+                title: title,
+                desc: desc || "",
+                tag: "",
+                type: ""
+            });
+            await updateDoc(getItineraryDocRef(), { days: itineraryData.days });
+        };
+
+        window.addBudgetItem = async () => {
+            itineraryData.budget.push({ name: "新項目", cny: 0 });
+            await updateDoc(getItineraryDocRef(), { budget: itineraryData.budget });
+        };
+
+        window.updateBudgetName = async (idx, name) => {
+            itineraryData.budget[idx].name = name;
+            await updateDoc(getItineraryDocRef(), { budget: itineraryData.budget });
+        };
+
+        window.updateBudgetAmount = async (idx, amount) => {
+            itineraryData.budget[idx].cny = parseFloat(amount) || 0;
+            await updateDoc(getItineraryDocRef(), { budget: itineraryData.budget });
+        };
+
+        document.getElementById('cnyInput').addEventListener('input', function(e) {
+            const val = parseFloat(e.target.value) || 0;
+            document.getElementById('twdResult').innerText = "台幣預估: NT$ " + Math.round(val * RATE).toLocaleString();
+        });
+
+    </script>
+</body>
+</html>
