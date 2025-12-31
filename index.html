@@ -17,27 +17,32 @@
         .shop-tag { background: #e0f2fe; color: #075985; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; margin-right: 4px; }
         .delete-btn { color: #ef4444; opacity: 0.5; transition: opacity 0.2s; cursor: pointer; border: 1px solid transparent; padding: 2px 6px; border-radius: 4px; }
         .delete-btn:hover { opacity: 1; background: #fee2e2; }
-        .loading-overlay { position: fixed; inset: 0; background: rgba(255,255,255,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
-        .sync-indicator { position: fixed; bottom: 20px; left: 20px; background: rgba(0,0,0,0.7); color: white; padding: 4px 12px; border-radius: 20px; font-size: 10px; display: flex; align-items: center; gap: 6px; }
+        
+        /* 優化後的載入遮罩：僅在無快取時顯示 */
+        .loading-overlay { position: fixed; inset: 0; background: rgba(255,255,255,0.9); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
+        .loading-overlay.active { display: flex; }
+
+        .sync-indicator { position: fixed; bottom: 20px; left: 20px; background: rgba(0,0,0,0.7); color: white; padding: 4px 12px; border-radius: 20px; font-size: 10px; display: flex; align-items: center; gap: 6px; z-index: 50; }
         .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
     </style>
 </head>
 <body class="p-4 md:p-10 pb-24">
 
+    <!-- 僅在第一次進入且沒快取時才會出現 -->
     <div id="loading" class="loading-overlay">
         <div class="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-        <div class="text-xl font-bold text-blue-600 animate-pulse">正在載入雲端行程...</div>
+        <div class="text-xl font-bold text-blue-600 animate-pulse">第一次載入中，請稍候...</div>
     </div>
 
     <div id="syncStatus" class="sync-indicator">
-        <div class="status-dot"></div>
-        雲端同步中
+        <div id="syncDot" class="status-dot"></div>
+        <span id="syncText">已就緒</span>
     </div>
 
     <div class="max-w-4xl mx-auto">
         <header class="text-center mb-10">
             <h1 class="text-5xl font-black text-slate-900 tracking-tight">廈門 7D6N 協作指南</h1>
-            <p class="text-blue-600 font-semibold mt-4 tracking-widest uppercase">帆 · 宜 · 玲 雲端即時版 2025</p>
+            <p class="text-blue-600 font-semibold mt-4 tracking-widest uppercase">帆 · 宜 · 玲 快速載入版 2025</p>
             <div class="h-1 w-24 bg-blue-500 mx-auto mt-4 rounded-full"></div>
         </header>
 
@@ -61,7 +66,7 @@
 
         <!-- 預算表 -->
         <div class="card p-8 border-t-8 border-red-500">
-            <h2 class="text-2xl font-black mb-6 text-red-600 tracking-tight">💰 預估帳本 (雲端同步)</h2>
+            <h2 class="text-2xl font-black mb-6 text-red-600 tracking-tight">💰 預估帳本 (即時同步)</h2>
             <div class="overflow-x-auto">
                 <table class="w-full text-left">
                     <thead>
@@ -88,7 +93,7 @@
 
         <footer class="text-center text-slate-400 text-sm mt-10 mb-20">
             <div class="bg-slate-100 p-4 rounded-lg inline-block text-[10px]">
-                <p>💡 將此網址分享給朋友，大家即可同步編輯行程。</p>
+                <p>⚡ 啟用了快取機制，秒開網頁不必等。</p>
                 <p class="mt-1">您的連線 ID: <span id="myUserId" class="font-mono">---</span></p>
             </div>
         </footer>
@@ -104,9 +109,8 @@
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getFirestore(app);
-        
-        // 使用固定的 appId 以便朋友打開時能連結到同一份資料
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'xiamen-travel-2025';
+        const CACHE_KEY = `itinerary_cache_${appId}`;
 
         const RATE = 4.475;
         let itineraryData = null;
@@ -130,7 +134,25 @@
             ]
         };
 
+        // --- 核心優化：優先從快取載入 ---
+        function loadCache() {
+            const cached = localStorage.getItem(CACHE_KEY);
+            if (cached) {
+                try {
+                    itineraryData = JSON.parse(cached);
+                    renderAll();
+                    console.log("已從本地快取載入。");
+                } catch (e) {
+                    console.error("快取解析失敗", e);
+                }
+            } else {
+                // 如果完全沒快取，顯示載入遮罩
+                document.getElementById('loading').classList.add('active');
+            }
+        }
+
         const initAuth = async () => {
+            loadCache(); // 執行同步前先載入快取
             if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                 await signInWithCustomToken(auth, __initial_auth_token);
             } else {
@@ -149,38 +171,44 @@
         });
 
         function getItineraryDocRef() {
-            // 6 段路徑：確保資料持久化在同一個檔案
             return doc(db, 'artifacts', appId, 'public', 'data', 'itinerary', 'shared_master');
         }
 
         function startSync() {
             const docRef = getItineraryDocRef();
+            document.getElementById('syncText').innerText = "雲端同步中...";
             
-            // 重要：onSnapshot 確保當任何一人修改後，所有人即時收到通知
             onSnapshot(docRef, (snap) => {
                 if (!snap.exists()) {
                     setDoc(docRef, defaultData);
                 } else {
                     itineraryData = snap.data();
+                    // 存入快取
+                    localStorage.setItem(CACHE_KEY, JSON.stringify(itineraryData));
                     renderAll();
-                    document.getElementById('loading').style.display = 'none';
+                    
+                    document.getElementById('loading').classList.remove('active');
+                    document.getElementById('syncText').innerText = "已同步最新資料";
                     showSyncTick();
                 }
             }, (err) => {
                 console.error("同步失敗:", err);
+                document.getElementById('syncText').innerText = "離線模式";
+                document.getElementById('syncDot').style.background = '#ef4444';
             });
         }
 
         function showSyncTick() {
-            const dot = document.querySelector('.status-dot');
-            dot.style.background = '#fbbf24'; // 同步中變黃
-            setTimeout(() => { dot.style.background = '#4ade80'; }, 500); // 完畢變綠
+            const dot = document.getElementById('syncDot');
+            dot.style.background = '#4ade80';
+            dot.style.transform = 'scale(1.2)';
+            setTimeout(() => { dot.style.transform = 'scale(1)'; }, 300);
         }
 
         function renderAll() {
             if (!itineraryData) return;
 
-            document.getElementById('weatherNote').value = itineraryData.weather;
+            document.getElementById('weatherNote').value = itineraryData.weather || "";
 
             const container = document.getElementById('itineraryContainer');
             container.innerHTML = '';
